@@ -1,0 +1,1122 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light" />
+<link rel="icon" href="data:," />
+<title>3Dプリンタ空き確認・予約管理</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+:root{
+color-scheme:light;
+--bg:#ffffff; --surface:#ffffff; --surface2:#f1f8f2; --ink:#16261b; --muted:#5c6f60;
+--line:#d3e4d6; --line-strong:#b9d6bf; --accent:#16a34a; --accent-dark:#15803d; --accent-ink:#ffffff; --accent-soft:#e6f6ec;
+--blue:#2563eb; --blue-soft:#e3ecfd; --amber:#b45309; --amber-soft:#fdf0dc;
+--red:#c62828; --red-soft:#fde8e8; --green:#16a34a; --green-dark:#15803d; --green-soft:#e6f6ec;
+--gray-soft:#edf2ee; --shadow:0 8px 28px rgba(22,60,32,.07);
+--radius:14px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP",system-ui,-apple-system,"Hiragino Kaku Gothic ProN",sans-serif;font-size:15px;line-height:1.6;overflow-x:clip}
+button,[role="button"],select,input,textarea{font:inherit}
+button,select,input:not([type="checkbox"]),textarea{ min-height:44px;}
+button{cursor:pointer}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px 48px}
+
+/* header */
+header.top{padding:22px 0 6px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+header.top h1{font-size:clamp(22px,4.5vw,32px);font-weight:900;margin:0;line-height:1.25;letter-spacing:.01em}
+.sub{color:var(--muted);font-size:13.5px;margin-top:4px}
+.today-chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:8px 16px;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:7px;justify-content:center;text-decoration:none}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.ghost-danger{background:var(--surface);color:var(--red);border-color:var(--red)}
+.btn.small{padding:5px 12px;font-size:13px;min-height:38px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{width:17px;height:17px;flex:none}
+
+/* machine tabs */
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0 14px}
+.tab{border:2px solid var(--line);background:var(--surface);border-radius:var(--radius);padding:12px 14px;text-align:left;display:flex;flex-direction:column;gap:2px;min-height:76px}
+.tab>.mname{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:17px}
+.tab>.mstat{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px}
+.tab.active{border-color:var(--accent);background:var(--accent-soft)}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.dot.free{background:var(--green)}.dot.busy{background:var(--red)}.dot.reserved{background:var(--amber)}.dot.maint{background:#8a9aa0}
+
+/* status banner */
+.status-banner{border-radius:var(--radius);padding:20px 22px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;box-shadow:var(--shadow);border:1.5px solid}
+.big{font-size:clamp(24px,5vw,36px);font-weight:900;line-height:1.2;display:flex;align-items:center;gap:12px}
+.desc{font-size:14px;margin-top:2px}
+.status-banner.free{background:var(--green-soft);border-color:var(--green)}
+.status-banner.busy{background:var(--red-soft);border-color:var(--red)}
+.status-banner.reserved{background:var(--amber-soft);border-color:var(--amber)}
+.status-banner.maint{background:var(--gray-soft);border-color:#8a9aa0}
+.pulse{width:16px;height:16px;border-radius:50%;background:currentColor;flex:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(0,0,0,.18)}70%{box-shadow:0 0 0 10px rgba(0,0,0,0)}100%{box-shadow:0 0 0 0 rgba(0,0,0,0)}}
+.status-banner.busy>div>.big>.pulse{animation:pulse 1.6s infinite}
+@media (prefers-reduced-motion: reduce){.status-banner.busy>div>.big>.pulse{animation:none}}
+
+/* cards & calendar */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-top:16px}
+.card h2{font-size:18px;font-weight:900;margin:0}
+.cal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.ym{font-size:19px;font-weight:900}
+.cal-nav{display:flex;gap:8px;align-items:center}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cal-dow{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:4px 0}
+.cal-dow.sun{color:var(--red)}.cal-dow.sat{color:var(--blue)}
+.cell{border:1px solid var(--line);border-radius:10px;background:var(--surface);min-height:92px;padding:6px 7px;text-align:left;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;overflow:hidden;color:var(--ink)}
+.cell:hover{border-color:var(--accent)}
+.cell.other{opacity:.38}
+.cell.today{border-color:var(--accent);border-width:2px}
+.cell.selected{background:var(--accent-soft);border-color:var(--accent);border-width:2px}
+.cell>.dnum{font-weight:900;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+.cell>.cnt{align-self:flex-start;font-size:10.5px;font-weight:700;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:0 7px;line-height:1.7}
+.cell>.slot{font-size:10.5px;line-height:1.35;background:var(--surface2);border-radius:5px;padding:1px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;font-family:"IBM Plex Mono",monospace}
+.cell>.slot.inuse{background:var(--red-soft)}.cell>.slot.done{opacity:.55}
+.cell>.more{font-size:10.5px;color:var(--muted);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin-top:12px}
+.legend span{display:inline-flex;gap:5px;align-items:center}
+
+/* day detail */
+.day-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.timeline{position:relative;height:68px;background:var(--surface);border-radius:10px;margin:14px 0 4px;overflow:hidden;border:1px solid var(--line-strong)}
+.tl-grid{position:absolute;inset:0;z-index:0;pointer-events:none;background:var(--surface2)}
+.tl-gridline{position:absolute;top:0;bottom:0;width:1px;background:var(--line-strong);opacity:.85}
+.tl-gridline.major{background:var(--accent);opacity:.38;width:1.5px}
+.tl-block{position:absolute;top:10px;height:34px;border-radius:7px;font-size:11px;font-weight:700;color:#fff;padding:3px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:26px;z-index:1}
+.tl-block.reserved{background:var(--blue)}.tl-block.inuse{background:var(--red)}.tl-block.done{background:#7d8f96}
+.tl-now{position:absolute;top:0;bottom:0;width:2px;background:var(--red);z-index:2}
+.tl-hours{position:relative;height:18px;font-size:10.5px;color:var(--muted);font-family:"IBM Plex Mono",monospace;margin-top:2px}
+.tl-hour-label{position:absolute;transform:translateX(-50%);white-space:nowrap;line-height:1.4}
+.tl-hour-label:first-child{transform:none}
+.tl-hour-label:last-child{transform:translateX(-100%)}
+@media(max-width:640px){.tl-hour-label.hide-sm{display:none}}
+.res-list{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.res-item{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--surface)}
+.res-item.overdue{border-color:var(--red);border-width:2px;background:var(--red-soft)}
+.res-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.res-time{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:17px}
+.res-meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;margin-top:5px;color:var(--ink)}
+.res-meta b{font-weight:700}
+.res-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;border-radius:999px;padding:2px 11px;line-height:1.8}
+.badge.reserved{background:var(--blue-soft);color:var(--blue)}
+.badge.inuse{background:var(--red-soft);color:var(--red)}
+.badge.done{background:var(--gray-soft);color:var(--muted)}
+.badge.overdue{background:var(--red);color:#fff}
+.empty{border:1.5px dashed var(--line);border-radius:12px;padding:26px 16px;text-align:center;color:var(--muted);margin-top:14px}
+footer{margin-top:30px;border-top:1px solid var(--line);padding-top:16px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;color:var(--muted);font-size:12.5px}
+
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(10,20,24,.55);display:none;align-items:flex-end;justify-content:center;z-index:50;padding:0}
+.overlay.open{display:flex}
+.sheet{background:var(--surface);color:var(--ink);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:22px 20px 28px}
+@media(min-width:640px){.overlay{align-items:center;padding:20px}.sheet{border-radius:18px}}
+.sheet h3{margin:0 0 4px;font-size:19px;font-weight:900}
+.sheet>.hint{color:var(--muted);font-size:13px;margin-bottom:14px}
+.field{margin-bottom:13px}
+.field label{display:block;font-weight:700;font-size:13.5px;margin-bottom:5px}
+.field input,.field select,.field textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--surface);color:var(--ink)}
+.field textarea{min-height:44px;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.err{background:var(--red-soft);color:var(--red);border:1px solid var(--red);border-radius:10px;padding:10px 13px;font-size:13.5px;font-weight:700;margin-bottom:13px;display:none}
+.err.show{display:block}
+.form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.form-actions>.btn{flex:1}
+
+/* notify accounts */
+.notify-account{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:14px 16px 4px;margin-bottom:12px;background:#fff}
+.notify-account-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.notify-account-head b{font-size:14.5px}
+.notify-account-head span{font-size:11.5px;font-weight:700;color:var(--accent-dark);background:var(--accent-soft);border-radius:999px;padding:2px 10px}
+/* admin */
+.admin-section{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}
+.admin-section:first-of-type{border-top:none;margin-top:6px;padding-top:4px}
+.admin-section h3{font-size:16px;font-weight:900;margin:0 0 8px}
+.admin-section p.desc{color:var(--muted);font-size:13px;margin:0 0 12px}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:10px;flex-wrap:wrap}
+.switch{position:relative;width:58px;height:34px;flex:none}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch>.track{position:absolute;inset:0;background:var(--gray-soft);border-radius:999px;transition:.2s;pointer-events:none}
+.switch>.track::after{content:"";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:.2s}
+.switch input:checked +.track{background:var(--red)}
+.switch input:checked +.track::after{left:28px}
+.switch input:focus-visible +.track{outline:2px solid var(--accent);outline-offset:2px}
+details.guide{border:1px solid var(--line);border-radius:12px;padding:6px 16px;margin-top:12px;background:var(--surface2)}
+details.guide summary{font-weight:700;cursor:pointer;padding:10px 0;min-height:44px;display:flex;align-items:center}
+details.guide ol{margin:4px 0 14px;padding-left:20px;font-size:13.5px}
+details.guide code{background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12.5px}
+.log-list{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:5px;max-height:170px;overflow:auto}
+.log-list div{border-bottom:1px dashed var(--line);padding-bottom:5px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:6px 0 4px}
+.stat{background:var(--surface2);border-radius:12px;padding:12px;text-align:center}
+.stat>.n{font-size:24px;font-weight:900}
+.stat>.l{font-size:11.5px;color:var(--muted);font-weight:700}
+
+.conn-badge{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:6px 13px;font-size:12.5px;font-weight:700;border:1.5px solid}
+.conn-badge.demo{background:var(--amber-soft);border-color:var(--amber);color:var(--amber)}
+.conn-badge.live{background:var(--green-soft);border-color:var(--green);color:var(--green-dark)}
+.conn-badge.error{background:var(--red-soft);border-color:var(--red);color:var(--red)}
+.codebox{background:#102018;color:#d6f5df;border-radius:12px;padding:14px 16px;font-family:"IBM Plex Mono",monospace;font-size:12px;line-height:1.65;overflow-x:auto;white-space:pre;margin:10px 0}
+.step-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+@media(max-width:640px){.step-grid{grid-template-columns:1fr}}
+.step-card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.step-card b.num{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;align-items:center;justify-content:center;font-size:13px;margin-right:7px;flex:none}
+.step-card h4{margin:0 0 6px;font-size:14.5px;display:flex;align-items:center}
+.step-card p,.step-card li{font-size:13px;color:var(--ink)}
+.step-card ol,.step-card ul{margin:6px 0 0;padding-left:20px;font-size:13px}
+.url-box{background:var(--accent-soft);border:1.5px dashed var(--accent);border-radius:12px;padding:13px 16px;font-family:"IBM Plex Mono",monospace;font-size:13.5px;font-weight:600;word-break:break-all;margin:10px 0}
+/* toast */
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(80px);background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 20px;font-weight:700;font-size:14px;z-index:99;transition:transform.25s;max-width:92vw;text-align:center;box-shadow:var(--shadow)}
+#toast.show{transform:translateX(-50%) translateY(0)}
+
+/* ===== タブレット（〜900px） ===== */
+@media(max-width:900px){
+.card{padding:16px}
+.cell{min-height:80px}
+.tab>.mname{font-size:15.5px}
+.status-banner{padding:18px}
+}
+
+/* ===== スマホ（〜640px） ===== */
+@media(max-width:640px){
+.wrap{padding:0 10px 40px}
+header.top{flex-direction:column;align-items:flex-start;gap:10px;padding-top:16px}
+header.top .sub{font-size:13px}
+/* 機器タブ：3列のまま文字を詰めて収める */
+.tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 10px}
+.tab{padding:8px;min-height:58px;gap:3px;border-radius:12px}
+.tab>.mname{font-size:12px;letter-spacing:-.02em;white-space:nowrap}
+.tab>.mstat{font-size:10.5px;line-height:1.35;align-items:flex-start}
+.tab>.mstat .dot{width:8px;height:8px;margin-top:3px}
+/* ステータスバナー：縦積みにして右寄せブロックを左寄せへ */
+.status-banner{flex-direction:column;align-items:flex-start;gap:6px;padding:16px}
+.status-banner>div:last-child{text-align:left !important}
+.status-banner .desc{font-size:13.5px}
+/* カレンダー：見出しと月移動を2段に分け、セルは件数バッジ中心に */
+.card{padding:14px 12px;margin-top:12px}
+.card h2{font-size:17px}
+.cal-head{gap:6px}
+.cal-nav{width:100%;justify-content:space-between;margin-top:4px}
+.cal-nav .ym{font-size:17px}
+.cal-grid{gap:4px}
+.cell{min-height:56px;padding:4px;border-radius:8px;gap:2px}
+.cell>.dnum{font-size:13px}
+.cell>.slot{display:none}
+.cell>.cnt{font-size:10px;padding:0 5px;white-space:nowrap}
+.cell>.cnt .cnt-w{display:none}
+.cell>.more{font-size:9.5px}
+.legend{font-size:11px;gap:8px 12px;margin-top:10px}
+/* 日別詳細：予約ボタンは横幅いっぱいの大きなタップ領域に */
+.day-head{flex-direction:column;align-items:stretch;gap:8px}
+.day-head .btn{width:100%;min-height:48px;font-size:15px}
+.day-head h2{font-size:16.5px;line-height:1.4}
+.res-item{padding:12px}
+.res-time{font-size:16px}
+.res-meta{gap:4px 12px;font-size:13px}
+.res-actions>.btn{flex:1 1 150px;min-height:44px}
+.tl-ini{display:none}
+.tl-block{font-size:10px;padding:3px 4px}
+.empty{padding:20px 12px;font-size:13.5px}
+/* 教員画面：統計は2列、通知アカウントの2列フォームは縦積みに */
+.stats{grid-template-columns:repeat(2,1fr)}
+.notify-account .grid2{grid-template-columns:1fr}
+.notify-account{padding:12px 12px 2px}
+.switch-row{padding:12px}
+footer{flex-direction:column;align-items:flex-start;gap:8px}
+footer .btn{align-self:stretch}
+/* モーダル：余白を詰め、入力欄は16pxにしてiOSの自動ズームを防ぐ */
+.sheet{padding:20px 16px calc(24px + env(safe-area-inset-bottom))}
+.field input,.field select,.field textarea{font-size:16px}
+#toast{bottom:calc(16px + env(safe-area-inset-bottom))}
+}
+
+/* ===== 小型スマホ（〜420px） ===== */
+@media(max-width:420px){
+.tab>.mname{font-size:11px}
+.tl-hour-label.hide-xs{display:none}
+.cal-nav .btn.small{padding:5px 9px;font-size:12.5px}
+.cell{min-height:52px}
+.res-actions>.btn{flex-basis:100%}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ===== メイン画面 ===== -->
+<div id="mainView">
+<header class="top">
+<div>
+<h1>3Dプリンタ 空き確認・予約管理</h1>
+<div class="sub">CSLab 3Dプリンタ 3台の空き状況確認と予約ができます。日付をタップすると、その日の詳しい予定が見られます。</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+<span class="today-chip" id="todayChip"></span>
+<span class="conn-badge demo" id="connBadge">● 接続を確認中…</span>
+<button class="btn small" id="adminLinkTop" type="button">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
+教員用管理メニュー
+</button>
+</div>
+</header>
+
+<nav class="tabs" id="machineTabs" aria-label="機器の切り替え"></nav>
+
+<section class="status-banner" id="statusBanner" aria-live="polite"></section>
+
+<section class="card" aria-label="月間カレンダー">
+<div class="cal-head">
+<h2>予約カレンダー</h2>
+<div class="cal-nav">
+<button class="btn small" id="prevMonth" type="button">‹ 前月</button>
+<span class="ym" id="calYM"></span>
+<button class="btn small" id="nextMonth" type="button">翌月 ›</button>
+<button class="btn small" id="goToday" type="button">今日</button>
+</div>
+</div>
+<div class="cal-grid" id="calDow"></div>
+<div class="cal-grid" id="calGrid" style="margin-top:6px"></div>
+<div class="legend">
+<span><span class="dot free"></span>空きあり</span>
+<span><span class="dot reserved"></span>予約あり</span>
+<span><span class="dot busy"></span>使用中</span>
+<span>「予約 ○件」バッジがその日の予約件数です。日付をタップすると詳細が開きます。</span>
+</div>
+</section>
+
+<section class="card" id="dayCard" aria-label="日別詳細スケジュール">
+<div class="day-head">
+<h2 id="dayTitle"></h2>
+<button class="btn primary" id="newResBtn" type="button">＋新規予約</button>
+</div>
+<div class="timeline" id="timeline"></div>
+<div class="tl-hours" id="tlHours" aria-hidden="true"></div>
+<div class="res-list" id="dayList"></div>
+</section>
+
+<footer>
+<span>CSLab 3Dプリンタ予約システム ― GitHub Pages 公開 ＋ Firebase Firestore 連携版。接続状態は画面上部のバッジで確認できます。</span>
+<button class="btn small" id="adminLinkFoot" type="button">教員用管理メニュー</button>
+</footer>
+</div>
+
+<!-- ===== 教員用管理画面 ===== -->
+<div id="adminView" hidden>
+<header class="top">
+<div>
+<h1>教員用管理メニュー</h1>
+<div class="sub">メール通知の設定、メンテナンス切り替え、全予約の管理、利用履歴のダウンロードができます。</div>
+</div>
+<button class="btn" id="backToMain" type="button">← 生徒用画面に戻る</button>
+</header>
+
+<section class="card">
+<div class="stats" id="adminStats"></div>
+
+<div class="admin-section">
+<h3>0. 公開設定（GitHub Pages ＋ Firebase Firestore）</h3>
+<p class="desc">このページは GitHub Pages で公開し、予約データは Firebase Firestore に保存する本番仕様です。下の手順どおりに1回だけ設定すれば、生徒全員の端末で同じ予約状況がリアルタイムに共有されます。設定が終わるまでは「デモモード（この端末の中だけ）」で動作します。</p>
+<div id="fbStatusBox" style="border:1px solid var(--line);border-radius:12px;padding:13px 16px;background:var(--surface2);font-size:13.5px;margin-bottom:6px">Firebase接続状態を確認中…</div>
+<div class="step-grid">
+<div class="step-card"><h4><b class="num">1</b>Firebase プロジェクトを作る</h4><ol>
+<li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> に学校用Googleアカウントでログインし「プロジェクトを追加」→ 名前は例：<code>cslab-3dprinter</code>（Google AnalyticsはOFFでOK）</li>
+<li>左メニュー「構築 → Firestore Database」→「データベースを作成」→ ロケーションは <b>asia-northeast1（東京）</b> →「テストモードで開始」を選択</li>
+<li>「プロジェクトの設定 → 全般 → マイアプリ」で Webアプリ（&lt;/&gt;）を追加し、表示される <code>firebaseConfig</code> をコピーする</li>
+<li>このファイル（index.html）の末尾スクリプト冒頭にある <code>FIREBASE_CONFIG</code> の各項目に、コピーした値を貼り付けて保存する</li>
+</ol></div>
+<div class="step-card"><h4><b class="num">2</b>Firestore のルールを確認する</h4><p>テストモードは30日間だけ有効です。期間内に Firestore →「ルール」へ下記を貼って公開してください（校内利用向けの簡易ルールです。生徒がURLを知れば読み書きできる前提の運用になります）。</p>
+<div class="codebox">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /reservations/{id} {
+      allow read, write: if true;
+    }
+    match /system/{doc} {
+      allow read, write: if true;
+    }
+  }
+}</div>
+<p style="font-size:12.5px;color:var(--muted)">※より厳しくしたい場合は、学校のGoogleアカウントでのログイン必須化（Firebase Authentication）への移行を検討してください。この簡易ルールは「URLを知っている人だけが使う校内掲示板」と同じ考え方です。</p></div>
+<div class="step-card"><h4><b class="num">3</b>GitHub Pages で公開する</h4><ol>
+<li><a href="https://github.com/" target="_blank" rel="noopener">GitHub</a> で新規リポジトリを作成（例：<code>cslab-3dprinter</code>、Public）</li>
+<li>設定済みの <code>index.html</code> をリポジトリ直下にアップロード（Add file → Upload files）して Commit</li>
+<li>リポジトリの Settings → Pages → Build and deployment で Source：<b>Deploy from a branch</b>、Branch：<b>main / (root)</b> を選んで Save</li>
+<li>1〜2分待つと公開URLが表示されます</li>
+</ol></div>
+<div class="step-card"><h4><b class="num">4</b>生徒への案内</h4><p>公開URLを生徒に共有すれば完了です。ログインやアプリのインストールは不要で、スマホのブラウザでそのまま使えます。</p>
+<div class="url-box">https://＜GitHubユーザー名＞.github.io/cslab-3dprinter/</div>
+<ul>
+<li>URLをQRコードにして、プリンタ本体と教室に掲示するのがおすすめです</li>
+<li>Google Classroom / Teams / ロイロノート等にリンクを貼る</li>
+<li>生徒には「ホーム画面に追加」してもらうとアプリのように開けます</li>
+<li>予約の変更・キャンセルには予約時の4桁PINが必要です（生徒へ周知）</li>
+</ul></div>
+</div>
+<details class="guide"><summary>データの保存先について（Firestoreの構成）</summary>
+<ol>
+<li>コレクション <code>reservations</code>：予約1件＝1ドキュメント（機器名・日付・開始/終了・学年・イニシャル・造形物・PIN・ステータス）</li>
+<li>ドキュメント <code>system/config</code>：メンテナンス状態と通知設定（最大3アカウント）を保存し、全端末に即時反映されます</li>
+<li>画面は Firestore のリアルタイム購読（onSnapshot）で自動更新されるため、誰かが予約・チェックインすると全員の画面にすぐ反映されます</li>
+<li>無料枠（Sparkプラン）で十分運用できます。料金プランの変更は不要です</li>
+</ol></details>
+</div>
+
+<div class="admin-section">
+<h3>1. メール通知設定（最大3アカウント）</h3>
+<p class="desc">生徒が新規予約・変更・キャンセルを行ったとき、登録した最大3アカウントへ予約内容（機器名・日時・学年・イニシャル・造形物）を通知します。通知方法は GAS（Google Apps Script）経由のメール送信、または Discord Webhook のどちらかをアカウントごとに選べます。使わない枠はメールアドレスとURLを空欄のままにしてください。</p>
+
+<div class="notify-account">
+<div class="notify-account-head"><b>通知先 1</b><span>アカウント 1</span></div>
+<div class="grid2">
+<div class="field"><label for="setEmail1">通知先メールアドレス（教員）</label><input id="setEmail1" type="email" placeholder="teacher1@example.ed.jp" autocomplete="email"></div>
+<div class="field"><label for="setMethod1">通知方法</label><select id="setMethod1"><option value="gas">GAS（メール送信）</option><option value="discord">Discord（Webhook）</option></select></div>
+</div>
+<div class="field"><label for="setWebhook1">Webhook URL（GASのWebアプリURL / DiscordのWebhook URL）</label><input id="setWebhook1" type="url" placeholder="GAS：https://script.google.com/macros/s/…/exec ／ Discord：https://discord.com/api/webhooks/…"></div>
+</div>
+
+<div class="notify-account">
+<div class="notify-account-head"><b>通知先 2</b><span>アカウント 2</span></div>
+<div class="grid2">
+<div class="field"><label for="setEmail2">通知先メールアドレス（教員）</label><input id="setEmail2" type="email" placeholder="teacher2@example.ed.jp" autocomplete="email"></div>
+<div class="field"><label for="setMethod2">通知方法</label><select id="setMethod2"><option value="gas">GAS（メール送信）</option><option value="discord">Discord（Webhook）</option></select></div>
+</div>
+<div class="field"><label for="setWebhook2">Webhook URL（GASのWebアプリURL / DiscordのWebhook URL）</label><input id="setWebhook2" type="url" placeholder="GAS：https://script.google.com/macros/s/…/exec ／ Discord：https://discord.com/api/webhooks/…"></div>
+</div>
+
+<div class="notify-account">
+<div class="notify-account-head"><b>通知先 3</b><span>アカウント 3</span></div>
+<div class="grid2">
+<div class="field"><label for="setEmail3">通知先メールアドレス（教員）</label><input id="setEmail3" type="email" placeholder="teacher3@example.ed.jp" autocomplete="email"></div>
+<div class="field"><label for="setMethod3">通知方法</label><select id="setMethod3"><option value="gas">GAS（メール送信）</option><option value="discord">Discord（Webhook）</option></select></div>
+</div>
+<div class="field"><label for="setWebhook3">Webhook URL（GASのWebアプリURL / DiscordのWebhook URL）</label><input id="setWebhook3" type="url" placeholder="GAS：https://script.google.com/macros/s/…/exec ／ Discord：https://discord.com/api/webhooks/…"></div>
+</div>
+
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+<button class="btn primary" id="saveMailSettings" type="button">通知設定を保存</button>
+<button class="btn" id="testMail" type="button">テスト通知を送る</button>
+</div>
+<details class="guide">
+<summary>通知の仕組みと設定方法（GAS / Discord）</summary>
+<ol>
+<li><b>GAS方式（メール通知）</b>：Google Apps Script で「ウェブアプリ」としてデプロイし、発行されたURL（<code>https://script.google.com/macros/s/…/exec</code>）を貼り付けて、通知方法で「GAS」を選んでください。GAS側の <code>doPost(e)</code> で予約内容のJSON（変数：<code>machine / date / time / grade / initials / item / action / to / text</code>）を受け取り、<code>MailApp.sendEmail(to, 件名, text)</code> などで登録メールアドレスへ送信する想定です。<code>to</code> にはそのアカウントのメールアドレスが入ります。</li>
+<li><b>Discord方式</b>：Discordのチャンネル設定 → 連携サービス → ウェブフックでURLを発行し、貼り付けて通知方法で「Discord」を選んでください。予約内容がそのチャンネルへメッセージとして投稿されます（この場合はメールアドレス欄はメモ用で、送信先はWebhookのチャンネルです）。</li>
+<li>Webhook URLが未設定のアカウントには送信されず、通知はこの画面下の「通知ログ」に記録されるだけになります。</li>
+<li>通知設定は Firestore の <code>system/config</code> に保存され、教員のどの端末から変更しても全端末に反映されます。</li>
+</ol>
+</details>
+<h4 style="margin:16px 0 6px;font-size:13.5px">通知ログ</h4>
+<div class="log-list" id="notifyLog"><div>まだ通知はありません。</div></div>
+</div>
+
+<div class="admin-section">
+<h3>2. 機器のステータス切り替え（メンテナンスモード）</h3>
+<p class="desc">メンテナンス中にすると、その機器は新規予約ができなくなり、生徒用画面に警告が表示されます。</p>
+<div id="maintList"></div>
+</div>
+
+<div class="admin-section">
+<h3>3. 全予約の管理（PIN不要・強制編集／削除）</h3>
+<p class="desc">すべての機器・日付の予約一覧です。教員は暗証番号なしで時間変更や強制キャンセルができます。</p>
+<div class="res-list" id="adminResList"></div>
+</div>
+
+<div class="admin-section">
+<h3>4. 利用履歴のCSVダウンロード</h3>
+<p class="desc">全予約・利用データ（機器名・日付・開始時間・終了時間・学年・イニシャル・造形物・ステータス）を、Excelで文字化けしないUTF-8 BOM付きCSVでダウンロードします。</p>
+<button class="btn primary" id="csvBtn" type="button">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+利用履歴CSVをダウンロード
+</button>
+</div>
+</section>
+</div>
+</div>
+
+<!-- ===== 予約フォーム モーダル ===== -->
+<div class="overlay" id="resOverlay" role="dialog" aria-modal="true" aria-labelledby="resFormTitle">
+<div class="sheet">
+<h3 id="resFormTitle">新規予約</h3>
+<div class="hint" id="resFormMachine"></div>
+<div class="err" id="resErr"></div>
+<form id="resForm" novalidate>
+<div class="field"><label for="fDate">利用日</label><input id="fDate" type="date" required></div>
+<div class="grid2">
+<div class="field"><label for="fStart">開始時間</label><input id="fStart" type="time" required></div>
+<div class="field"><label for="fEnd">終了時間</label><input id="fEnd" type="time" required></div>
+</div>
+<div class="grid2">
+<div class="field"><label for="fGrade">学年</label>
+<select id="fGrade" required><option value="">選択してください</option><option value="1年">1年</option><option value="2年">2年</option><option value="3年">3年</option></select>
+</div>
+<div class="field"><label for="fInitials">氏名のイニシャル</label><input id="fInitials" type="text" placeholder="例：T.Y" maxlength="12" required></div>
+</div>
+<div class="field"><label for="fItem">造形するもの（用途）</label><input id="fItem" type="text" placeholder="例：文化祭展示用のロボットアーム" maxlength="60" required></div>
+<div class="field" id="pinField"><label for="fPin">変更・キャンセル用 暗証番号（4桁の数字）</label><input id="fPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="例：1234" autocomplete="off"></div>
+<div class="form-actions">
+<button class="btn" type="button" id="resCancel">キャンセル</button>
+<button class="btn ghost-danger" type="button" id="resDelete" hidden>この予約を削除</button>
+<button class="btn primary" type="submit" id="resSubmit">予約する</button>
+</div>
+</form>
+</div>
+</div>
+
+<!-- ===== PIN入力 モーダル ===== -->
+<div class="overlay" id="pinOverlay" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+<div class="sheet" style="max-width:420px">
+<h3 id="pinTitle">暗証番号の確認</h3>
+<div class="hint">この予約を変更・キャンセルするには、予約時に設定した4桁の暗証番号（PINコード）を入力してください。</div>
+<div class="err" id="pinErr"></div>
+<div class="field"><label for="pinInput">暗証番号（4桁）</label><input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••"></div>
+<div class="form-actions">
+<button class="btn" type="button" id="pinCancel">戻る</button>
+<button class="btn primary" type="button" id="pinOk">確認する</button>
+</div>
+</div>
+</div>
+
+<!-- ===== 教員ログイン モーダル ===== -->
+<div class="overlay" id="adminOverlay" role="dialog" aria-modal="true" aria-labelledby="adminLoginTitle">
+<div class="sheet" style="max-width:420px">
+<h3 id="adminLoginTitle">教員用管理メニュー</h3>
+<div class="hint">教員用パスワードを入力してください。<br>初期パスワード：<b class="mono">teacher123</b>（運用開始時に変更してください）</div>
+<div class="err" id="adminErr"></div>
+<div class="field"><label for="adminPw">パスワード</label><input id="adminPw" type="password" autocomplete="off"></div>
+<div class="form-actions">
+<button class="btn" type="button" id="adminCancel">戻る</button>
+<button class="btn primary" type="button" id="adminOk">ログイン</button>
+</div>
+</div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ============================================================
+CSLab 3Dプリンタ 空き確認・予約管理（GitHub Pages + Firebase版）
+- 公開: GitHub Pages（この index.html をリポジトリ直下に置く）
+- DB: Firebase Firestore（reservations / system/config）
+- 教員用パスワード初期値: teacher123（運用前に下の値を変更してください）
+
+【最初にやること】Firebase Console で Webアプリを追加し、
+表示される firebaseConfig の値を下の FIREBASE_CONFIG に貼り付けてください。
+空欄のままの場合は「デモモード（この端末の中だけ）」で動作します。
+============================================================ */
+var TEACHER_PASSWORD = "teacher123";
+var FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBpZ-csnU5zGgv2h6g2_Is0kioIIv_EWy8",
+  authDomain: "dp-reservation.firebaseapp.com",
+  projectId: "dp-reservation",
+  storageBucket: "dp-reservation.firebasestorage.app",
+  messagingSenderId: "180574566374",
+  appId: "1:180574566374:web:75c77b7fe31c2c00ff4827"
+};
+/* ---- Firebase 初期化 ---- */
+var db = null, useFirebase = false, firebaseError = "";
+try {
+  if (FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId && window.firebase) {
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.firestore();
+    useFirebase = true;
+  }
+} catch(e){ firebaseError = String(e && e.message || e); useFirebase = false; }
+function newId(){ return "r" + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function fbSetReservation(r){
+  if(!useFirebase || !db) return;
+  var copy = {}; Object.keys(r).forEach(function(k){ copy[k]=r[k]; });
+  db.collection("reservations").doc(String(r.id)).set(copy).catch(function(e){ console.warn("Firestore保存失敗", e); });
+}
+function fbDeleteReservation(id){
+  if(!useFirebase || !db) return;
+  db.collection("reservations").doc(String(id)).delete().catch(function(e){ console.warn("Firestore削除失敗", e); });
+}
+function fbSaveSystem(){
+  if(!useFirebase || !db) return;
+  db.collection("system").doc("config").set({ maintenance: state.maintenance, settings: state.settings }, { merge:true }).catch(function(e){ console.warn("Firestore設定保存失敗", e); });
+}
+function updateConnBadge(){
+  var b = document.getElementById("connBadge"); if(!b) return;
+  var box = document.getElementById("fbStatusBox");
+  if(useFirebase){
+    b.className = "conn-badge live"; b.textContent = "● Firebase接続中（全端末で共有）";
+    if(box) box.innerHTML = "<b style='color:var(--green-dark)'>Firebase接続中</b> ― プロジェクト：<span class='mono'>"+esc(FIREBASE_CONFIG.projectId)+"</span> ／ 予約・設定は Firestore に保存され、全端末にリアルタイム反映されます。";
+  } else if(firebaseError){
+    b.className = "conn-badge error"; b.textContent = "● Firebase接続エラー（デモモード）";
+    if(box) box.innerHTML = "<b style='color:var(--red)'>Firebase接続エラー：</b>"+esc(firebaseError)+"<br>現在はデモモードで動作しています。FIREBASE_CONFIG の値を確認してください。";
+  } else {
+    b.className = "conn-badge demo"; b.textContent = "● デモモード（この端末のみ・未共有）";
+    if(box) box.innerHTML = "<b>現在はデモモードです。</b> FIREBASE_CONFIG が未設定のため、データはこの端末の中だけに保持され、生徒同士で共有されません。上の手順1〜3を設定すると本番モードになります。";
+  }
+}
+var MACHINES = ["CSLab_3DP01", "CSLab_3DP02", "CSLab_3DP03"];
+var STATUS_LABEL = { reserved: "予約済", inuse: "使用中", done: "完了"};
+
+function pad(n){ return String(n).padStart(2,"0");}
+function dateStr(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
+function todayStr(){ return dateStr(new Date());}
+function addDays(base, n){ var d=new Date(base.getFullYear(), base.getMonth(), base.getDate()+n); return d;}
+function fmtDateJP(s){ var p=s.split("-"); var d=new Date(+p[0], +p[1]-1, +p[2]); var dow=["日","月","火","水","木","金","土"][d.getDay()]; return (+p[1])+"月"+(+p[2])+"日（"+dow+"）";}
+function toMin(t){ var p=t.split(":"); return (+p[0])*60 + (+p[1]);}
+function durationText(r){ var m = toMin(r.end)-toMin(r.start); if(m<0) m+=1440; var h=Math.floor(m/60), mm=m%60; return h>0? (mm>0? h+"時間"+mm+"分": h+"時間"): mm+"分";}
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+
+/* ---------- 状態（メモリ上のみ） ---------- */
+var state = {
+machine: MACHINES[0],
+viewYear: new Date().getFullYear(),
+viewMonth: new Date().getMonth(),
+selectedDate: todayStr(),
+maintenance: { "CSLab_3DP01": false, "CSLab_3DP02": false, "CSLab_3DP03": false},
+settings: { accounts: [
+{ email: "", method: "gas", webhook: ""},
+{ email: "", method: "gas", webhook: ""},
+{ email: "", method: "gas", webhook: ""}
+]},
+notifyLog: [],
+adminAuthed: false,
+reservations: []
+};
+var uid = Date.now();
+
+/* ---------- サンプル予約（動作確認用デモデータ） ---------- */
+(function seed(){
+if(useFirebase) return;
+var now = new Date();
+var t0 = dateStr(now), t1 = dateStr(addDays(now,1)), t2 = dateStr(addDays(now,2)), tm1 = dateStr(addDays(now,-1));
+function hm(h){ return pad(Math.max(0, Math.min(23, h)))+":00";}
+var h = now.getHours();
+var seeds = [
+{ machine:"CSLab_3DP01", date:t0, start:"09:00", end:"11:30", grade:"2年", initials:"K.S", item:"スマホスタンド", pin:"1234", status:"inuse"},
+{ machine:"CSLab_3DP01", date:t0, start:"13:00", end:"16:00", grade:"1年", initials:"T.Y", item:"歯車の試作品", pin:"2345", status:"reserved"},
+{ machine:"CSLab_3DP01", date:t1, start:"10:00", end:"12:00", grade:"3年", initials:"A.M", item:"卒業制作の筐体パーツ", pin:"3456", status:"reserved"},
+{ machine:"CSLab_3DP02", date:t0, start:hm(h-3), end:hm(h-1), grade:"2年", initials:"R.H", item:"ドローンのプロペラガード", pin:"4567", status:"inuse"},
+{ machine:"CSLab_3DP02", date:t0, start:"15:00", end:"17:00", grade:"1年", initials:"Y.N", item:"キーホルダー（文化祭用）", pin:"5678", status:"reserved"},
+{ machine:"CSLab_3DP02", date:tm1, start:"13:00", end:"15:30", grade:"3年", initials:"S.T", item:"ロボットコンテスト用シャーシ", pin:"6789", status:"done"},
+{ machine:"CSLab_3DP03", date:t2, start:"09:30", end:"12:30", grade:"2年", initials:"M.K", item:"建築模型の階段パーツ", pin:"7890", status:"reserved"},
+{ machine:"CSLab_3DP03", date:t1, start:"14:00", end:"15:00", grade:"1年", initials:"H.O", item:"コースター", pin:"8901", status:"reserved"}
+];
+seeds.forEach(function(s){ s.id = newId() + (uid++); state.reservations.push(s);});
+})();
+
+/* ---------- 判定ロジック ---------- */
+function resOf(machine, date){ return state.reservations.filter(function(r){ return r.machine===machine && r.date===date;}).sort(function(a,b){ return toMin(a.start)-toMin(b.start);});}
+function isOverdue(r){
+if(r.status==="done") return false;
+var now = new Date();
+var p = r.date.split("-");
+var end = new Date(+p[0], +p[1]-1, +p[2], Math.floor(toMin(r.end)/60), toMin(r.end)%60);
+return now > end;
+}
+function machineStatus(m){
+if(state.maintenance[m]) return { key:"maint", label:"メンテナンス中", desc:"現在メンテナンス中のため、予約・利用はできません。"};
+var todays = resOf(m, todayStr());
+var using = todays.find(function(r){ return r.status==="inuse";});
+if(using) return { key:"busy", label:"使用中", desc: using.initials+" さんが利用中です（"+using.start+"〜"+using.end+"／"+using.item+"）。"};
+var nowMin = new Date().getHours()*60 + new Date().getMinutes();
+var current = todays.find(function(r){ return r.status==="reserved" && toMin(r.start) <= nowMin && nowMin < toMin(r.end);});
+var upcoming = todays.find(function(r){ return r.status==="reserved" && toMin(r.start) > nowMin;});
+if(current) return { key:"reserved", label:"予約あり（未チェックイン）", desc:"ただいまの時間帯は "+current.initials+" さんの予約が入っています（"+current.start+"〜"+current.end+"）。チェックインすると使用中になります。"};
+if(upcoming) return { key:"reserved", label:"予約あり（未チェックイン）", desc:"現在は空いていますが、本日 "+upcoming.start+"〜"+upcoming.end+" に "+upcoming.initials+" さんの予約があります。"};
+return { key:"free", label:"空き（利用可能）", desc:"現在予約は入っていません。カレンダーから日付を選んで予約できます。"};
+}
+function overlaps(machine, date, start, end, ignoreId){
+var s = toMin(start), e = toMin(end);
+return state.reservations.some(function(r){
+if(r.machine!==machine || r.date!==date || String(r.id)===String(ignoreId)) return false;
+if(r.status==="done") return false;
+return s < toMin(r.end) && toMin(r.start) < e;
+});
+}
+
+/* ---------- 通知（GAS / Discord・最大3アカウント） ---------- */
+function notifyTeacher(action, r){
+var timeStr = fmtDateJP(r.date)+" "+r.start+"〜"+r.end;
+var text = ""+action+"\n機器："+r.machine+"\n日時："+timeStr+"\n学年・イニシャル："+r.grade+" "+r.initials+"\n造形物："+r.item;
+var accounts = (state.settings.accounts || []).filter(function(a){ return a && (a.webhook || a.email);});
+var entry = { at: new Date(), action: action, text: text, sent: accounts.length? "送信先 "+accounts.length+"件へ送信を試行" : "ログのみ（通知先未設定）"};
+state.notifyLog.unshift(entry);
+if(!accounts.length){ renderNotifyLog(); return;}
+var pending = accounts.length;
+function done(okCount){
+pending--;
+if(pending<=0){ entry.sent = okCount>0? "送信済み（"+okCount+"/"+accounts.length+"件）" : "送信失敗（ログ記録のみ）"; renderNotifyLog();}
+}
+var okSoFar = 0;
+accounts.forEach(function(acc){
+if(!acc.webhook){ pending--; if(pending<=0){ entry.sent = okSoFar>0? "送信済み（"+okSoFar+"/"+accounts.length+"件）" : "ログのみ（Webhook未設定）"; renderNotifyLog();} return;}
+var isDiscord = acc.method==="discord";
+var payload = { action: action, machine: r.machine, date: r.date, time: r.start+"-"+r.end, grade: r.grade, initials: r.initials, item: r.item, to: acc.email, text: text};
+var body = isDiscord? JSON.stringify({ content: "【3Dプリンタ予約通知】\n"+text }) : JSON.stringify(payload);
+try{
+fetch(acc.webhook, { method:"POST", headers:{ "Content-Type":"application/json"}, body: body})
+.then(function(res){ if(res && (res.ok || res.status===0 || res.type==="opaque")) okSoFar++; done(okSoFar);})
+.catch(function(){ done(okSoFar);});
+}catch(e){ done(okSoFar);}
+});
+renderNotifyLog();
+}
+
+/* ---------- トースト ---------- */
+var toastTimer = null;
+function toast(msg){
+var el = document.getElementById("toast");
+el.textContent = msg; el.classList.add("show");
+clearTimeout(toastTimer);
+toastTimer = setTimeout(function(){ el.classList.remove("show");}, 3200);
+}
+
+/* ---------- 描画：機器タブ＆ステータス ---------- */
+function renderTabs(){
+var nav = document.getElementById("machineTabs");
+nav.innerHTML = MACHINES.map(function(m){
+var st = machineStatus(m);
+return '<button type="button" class="tab'+(state.machine===m?" active":"")+'" data-machine="'+m+'" aria-pressed="'+(state.machine===m)+'">'
++ '<span class="mname">'+m+'</span>'
++ '<span class="mstat"><span class="dot '+(st.key==="free"?"free":st.key==="busy"?"busy":st.key==="reserved"?"reserved":"maint")+'"></span>'+st.label+'</span>'
++ '</button>';
+}).join("");
+nav.querySelectorAll(".tab").forEach(function(b){
+b.addEventListener("click", function(){ state.machine = b.getAttribute("data-machine"); renderAll();});
+});
+}
+function renderStatus(){
+var st = machineStatus(state.machine);
+var el = document.getElementById("statusBanner");
+el.className = "status-banner " + st.key;
+el.innerHTML = '<div><div class="big"><span class="pulse"></span>'+esc(st.label)+'</div><div class="desc">'+esc(st.desc)+'</div></div>'
++ '<div style="text-align:right"><div class="mono" style="font-weight:600;font-size:18px">'+state.machine+'</div>'
++ '<div style="font-size:12.5px;opacity:.85">現在のステータス</div></div>';
+}
+
+/* ---------- 描画：カレンダー ---------- */
+function renderCalendar(){
+var y = state.viewYear, mo = state.viewMonth;
+document.getElementById("calYM").textContent = y+"年 "+(mo+1)+"月";
+var dowEl = document.getElementById("calDow");
+dowEl.innerHTML = ["日","月","火","水","木","金","土"].map(function(d,i){ return '<div class="cal-dow'+(i===0?" sun":i===6?" sat":"")+'">'+d+'</div>';}).join("");
+var first = new Date(y, mo, 1);
+var startDay = new Date(y, mo, 1 - first.getDay());
+var cells = [];
+for(var i=0;i<42;i++){
+var d = addDays(startDay, i);
+var ds = dateStr(d);
+var inMonth = d.getMonth()===mo;
+var list = resOf(state.machine, ds);
+var active = list.filter(function(r){ return r.status!=="done";});
+var slots = list.slice(0,3).map(function(r, idx){
+return '<span class="slot '+r.status+(idx===0?" first":"")+'">'+r.start+"〜"+r.end+(r.status==="done"?" 完了":r.status==="inuse"?" 使用中":" 予約済")+'</span>';
+}).join("");
+var more = list.length>3? '<span class="more">＋'+(list.length-3)+'件</span>': "";
+var cnt = active.length? '<span class="cnt"><span class="cnt-w">予約 </span>'+active.length+'件</span>': "";
+cells.push('<button type="button" class="cell'+(inMonth?"":" other")+(ds===todayStr()?" today":"")+(ds===state.selectedDate?" selected":"")+'" data-date="'+ds+'" aria-label="'+fmtDateJP(ds)+' 予約'+list.length+'件">'
++ '<span class="dnum">'+d.getDate()+'</span>' + cnt + slots + more + '</button>');
+}
+var grid = document.getElementById("calGrid");
+grid.innerHTML = cells.join("");
+grid.querySelectorAll(".cell").forEach(function(c){
+c.addEventListener("click", function(){
+state.selectedDate = c.getAttribute("data-date");
+var p = state.selectedDate.split("-");
+state.viewYear = +p[0]; state.viewMonth = +p[1]-1;
+renderCalendar(); renderDay();
+document.getElementById("dayCard").scrollIntoView({ behavior:"smooth", block:"start"});
+});
+});
+}
+
+/* ---------- 描画：日別詳細 ---------- */
+function statusBadge(r){
+if(isOverdue(r)) return '<span class="badge overdue">終了時刻超過（回収待ち）</span>';
+return '<span class="badge '+r.status+'">'+STATUS_LABEL[r.status]+'</span>';
+}
+function resItemHTML(r, admin){
+var od = isOverdue(r);
+var html = '<article class="res-item'+(od?" overdue":"")+'">'
++ '<div class="res-top"><span class="res-time">'+r.start+" 〜 "+r.end+'</span>'+statusBadge(r)+'</div>'
++ '<div class="res-meta"><span>学年：<b>'+esc(r.grade)+'</b></span><span>イニシャル：<b>'+esc(r.initials)+'</b></span><span>造形するもの：<b>'+esc(r.item)+'</b></span><span>所要時間：<b>'+durationText(r)+'</b></span>'
++ (admin? '<span>機器：<b class="mono">'+r.machine+'</b></span><span>日付：<b>'+fmtDateJP(r.date)+'</b></span>': '')
++ '</div>';
+if(od) html += '<div style="margin-top:7px;font-weight:700;color:var(--red);font-size:13.5px">終了予定時刻を過ぎています。造形物が回収されるまで次の利用はできません。</div>';
+html += '<div class="res-actions">';
+if(r.status==="reserved") html += '<button class="btn small primary" type="button" data-act="checkin" data-id="'+r.id+'">利用開始（チェックイン）</button>';
+if(r.status==="inuse") html += '<button class="btn small primary" type="button" data-act="checkout" data-id="'+r.id+'">完了・回収済（チェックアウト）</button>';
+if(r.status!=="done"){
+if(admin) html += '<button class="btn small" type="button" data-act="admin-edit" data-id="'+r.id+'">強制編集</button>'
++ '<button class="btn small ghost-danger" type="button" data-act="admin-del" data-id="'+r.id+'">強制キャンセル</button>';
+else html += '<button class="btn small" type="button" data-act="edit" data-id="'+r.id+'">編集・キャンセル</button>';
+} else if(admin){
+html += '<button class="btn small ghost-danger" type="button" data-act="admin-del" data-id="'+r.id+'">履歴を削除</button>';
+}
+html += '</div></article>';
+return html;
+}
+function bindResActions(container, admin){
+container.querySelectorAll("[data-act]").forEach(function(b){
+b.addEventListener("click", function(){
+var id = b.getAttribute("data-id"), act = b.getAttribute("data-act");
+var r = state.reservations.find(function(x){ return String(x.id)===String(id);});
+if(!r) return;
+if(act==="checkin"){ r.status="inuse"; fbSetReservation(r); toast("チェックインしました。"+r.machine+" は使用中になりました。"); renderAll(); if(state.adminAuthed) renderAdmin();}
+if(act==="checkout"){ r.status="done"; fbSetReservation(r); toast("チェックアウトしました。造形物回収済みとして完了になりました。"); renderAll(); if(state.adminAuthed) renderAdmin();}
+if(act==="edit"){ askPin(r);}
+if(act==="admin-edit"){ openResForm(r, true);}
+if(act==="admin-del"){
+if(b.getAttribute("data-armed")!=="1"){
+b.setAttribute("data-armed","1");
+b.textContent="本当に削除しますか？ もう一度押すと削除";
+setTimeout(function(){ b.removeAttribute("data-armed"); b.textContent = r.status==="done" ? "履歴を削除" : "強制キャンセル"; }, 3500);
+return;
+}
+state.reservations = state.reservations.filter(function(x){ return String(x.id)!==String(r.id);});
+fbDeleteReservation(r.id);
+notifyTeacher("キャンセル（教員による強制）", r);
+toast("予約を削除しました。"); renderAll(); renderAdmin();
+}
+});
+});
+}
+/* 削除の誤操作防止：ボタン2回押しで確定する方式を採用 */
+
+function renderDay(){
+var ds = state.selectedDate;
+document.getElementById("dayTitle").textContent = fmtDateJP(ds)+" の予定 ― "+state.machine;
+var list = resOf(state.machine, ds);
+/* タイムライン：1時間ごとの縦線 */
+var gridHtml = '<div class="tl-grid">';
+for(var gh=1; gh<24; gh++){ gridHtml += '<span class="tl-gridline'+(gh%6===0?" major":"")+'" style="left:'+(gh/24*100)+'%"></span>';}
+gridHtml += '</div>';
+var hoursEl = document.getElementById("tlHours");
+if(hoursEl){
+var hh = "";
+for(var hl=0; hl<=24; hl++){ var hide = (hl%3!==0)? " hide-sm": (hl%6!==0? " hide-xs": ""); hh += '<span class="tl-hour-label'+hide+'" style="left:'+(hl/24*100)+'%">'+hl+':00</span>';}
+hoursEl.innerHTML = hh;
+}
+var tl = document.getElementById("timeline");
+var blocks = list.map(function(r){
+var left = toMin(r.start)/1440*100, width = Math.max((toMin(r.end)-toMin(r.start))/1440*100, 3);
+if(toMin(r.end) < toMin(r.start)) width = Math.max((1440-toMin(r.start))/1440*100, 3);
+return '<div class="tl-block '+r.status+'" style="left:'+left+'%;width:'+width+'%" title="'+esc(r.item)+'">'+r.start+'<span class="tl-ini"> '+esc(r.initials)+'</span></div>';
+}).join("");
+var nowLine = "";
+if(ds===todayStr()){
+var nm = new Date().getHours()*60 + new Date().getMinutes();
+nowLine = '<div class="tl-now" style="left:'+(nm/1440*100)+'%"></div>';
+}
+tl.innerHTML = gridHtml + blocks + nowLine;
+/* 一覧 */
+var box = document.getElementById("dayList");
+if(state.maintenance[state.machine]){
+box.innerHTML = '<div class="empty">この機器は現在メンテナンス中のため予約できません。</div>' + (list.length? list.map(function(r){ return resItemHTML(r,false);}).join(""): "");
+} else if(!list.length){
+box.innerHTML = '<div class="empty">この日の予約はまだありません。「＋新規予約」ボタンから予約できます。</div>';
+} else {
+box.innerHTML = list.map(function(r){ return resItemHTML(r,false);}).join("");
+}
+bindResActions(box, false);
+var nb = document.getElementById("newResBtn");
+nb.disabled =!!state.maintenance[state.machine];
+nb.textContent = state.maintenance[state.machine]? "メンテナンス中のため予約不可": "＋新規予約";
+}
+
+function renderAll(){ renderTabs(); renderStatus(); renderCalendar(); renderDay();}
+
+/* ---------- 予約フォーム ---------- */
+var editing = null; /* 編集中の予約（null=新規） */
+var editingAdmin = false;
+function showErr(id, msg){ var e=document.getElementById(id); if(msg){ e.textContent=msg; e.classList.add("show");} else { e.textContent=""; e.classList.remove("show");}}
+function openResForm(r, admin){
+editing = r || null; editingAdmin =!!admin;
+document.getElementById("resFormTitle").textContent = r? "予約の変更": "新規予約";
+document.getElementById("resFormMachine").textContent = "機器：" + (r? r.machine: state.machine) + " ／ 日付を選んで時間帯を入力してください。時間帯の制限はありません（0:00〜24:00）";
+document.getElementById("fDate").value = r? r.date: state.selectedDate;
+document.getElementById("fStart").value = r? r.start: "13:00";
+document.getElementById("fEnd").value = r? r.end: "15:00";
+document.getElementById("fGrade").value = r? r.grade: "";
+document.getElementById("fInitials").value = r? r.initials: "";
+document.getElementById("fItem").value = r? r.item: "";
+document.getElementById("fPin").value = "";
+document.getElementById("pinField").style.display = (r &&!admin)? "none": "block";
+document.getElementById("fPin").required =!r;
+var delBtn = document.getElementById("resDelete"); delBtn.hidden =!r; delBtn.removeAttribute("data-armed"); delBtn.textContent="この予約を削除";
+document.getElementById("resSubmit").textContent = r? "変更を保存": "予約する";
+showErr("resErr", "");
+document.getElementById("resOverlay").classList.add("open");
+}
+function closeResForm(){ document.getElementById("resOverlay").classList.remove("open"); editing=null; editingAdmin=false;}
+
+document.getElementById("resForm").addEventListener("submit", function(ev){
+ev.preventDefault();
+var machine = editing? editing.machine: state.machine;
+var date = document.getElementById("fDate").value;
+var start = document.getElementById("fStart").value;
+var end = document.getElementById("fEnd").value;
+var grade = document.getElementById("fGrade").value;
+var initials = document.getElementById("fInitials").value.trim();
+var item = document.getElementById("fItem").value.trim();
+var pin = document.getElementById("fPin").value.trim();
+if(!date ||!start ||!end) return showErr("resErr", "利用日と開始・終了時間を入力してください。");
+if(toMin(end) <= toMin(start)) return showErr("resErr", "終了時間は開始時間より後にしてください。");
+if(!grade) return showErr("resErr", "学年を選択してください。");
+if(!initials) return showErr("resErr", "氏名のイニシャルを入力してください。");
+if(!item) return showErr("resErr", "造形するものを入力してください。");
+if(!editing &&!/^[0-9]{4}$/.test(pin)) return showErr("resErr", "暗証番号は4桁の数字で入力してください。");
+if(state.maintenance[machine] &&!editing) return showErr("resErr", "この機器は現在メンテナンス中のため、新規予約はできません。");
+if(overlaps(machine, date, start, end, editing? editing.id: null)){
+return showErr("resErr", "その時間帯はすでに別の予約が入っています（ダブルブッキング）。カレンダーで空き時間を確認して、別の時間帯を選んでください。");
+}
+if(editing){
+var before = editing.machine+" "+editing.date+" "+editing.start+"〜"+editing.end;
+editing.date=date; editing.start=start; editing.end=end; editing.grade=grade; editing.initials=initials; editing.item=item;
+fbSetReservation(editing);
+state.selectedDate = date;
+var p = date.split("-"); state.viewYear=+p[0]; state.viewMonth=+p[1]-1;
+notifyTeacher("予約変更（"+before+" → "+date+" "+start+"〜"+end+"）", editing);
+toast("予約を変更しました。");
+} else {
+var nr = { id: newId(), machine: machine, date: date, start: start, end: end, grade: grade, initials: initials, item: item, pin: pin, status: "reserved"};
+state.reservations.push(nr);
+fbSetReservation(nr);
+state.selectedDate = date;
+var p2 = date.split("-"); state.viewYear=+p2[0]; state.viewMonth=+p2[1]-1;
+notifyTeacher("新規予約", nr);
+toast("予約が完了しました。暗証番号は変更・キャンセル時に必要です。");
+}
+closeResForm(); renderAll(); if(state.adminAuthed) renderAdmin();
+});
+document.getElementById("resCancel").addEventListener("click", closeResForm);
+document.getElementById("resDelete").addEventListener("click", function(){
+if(!editing) return;
+var btn = this;
+if(btn.getAttribute("data-armed")!=="1"){
+btn.setAttribute("data-armed","1");
+btn.textContent="本当に削除しますか？ もう一度押すと削除";
+setTimeout(function(){ btn.removeAttribute("data-armed"); btn.textContent="この予約を削除"; }, 3500);
+return;
+}
+btn.removeAttribute("data-armed"); btn.textContent="この予約を削除";
+var r = editing;
+state.reservations = state.reservations.filter(function(x){ return String(x.id)!==String(r.id);});
+fbDeleteReservation(r.id);
+notifyTeacher(editingAdmin? "キャンセル（教員による強制）": "キャンセル", r);
+closeResForm();
+toast("予約をキャンセル（削除）しました。");
+renderAll(); if(state.adminAuthed) renderAdmin();
+});
+document.getElementById("newResBtn").addEventListener("click", function(){
+if(state.maintenance[state.machine]){ toast("この機器はメンテナンス中のため予約できません。"); return;}
+openResForm(null, false);
+});
+
+/* ---------- PIN確認 ---------- */
+var pinTarget = null;
+function askPin(r){
+pinTarget = r;
+document.getElementById("pinInput").value = "";
+showErr("pinErr", "");
+document.getElementById("pinOverlay").classList.add("open");
+setTimeout(function(){ document.getElementById("pinInput").focus();}, 60);
+}
+function closePin(){ document.getElementById("pinOverlay").classList.remove("open"); pinTarget=null;}
+document.getElementById("pinCancel").addEventListener("click", closePin);
+document.getElementById("pinOk").addEventListener("click", function(){
+var v = document.getElementById("pinInput").value.trim();
+if(!pinTarget) return closePin();
+if(v!== pinTarget.pin) return showErr("pinErr", "暗証番号が違います。予約時に入力した4桁の数字を入力してください。");
+var r = pinTarget; closePin(); openResForm(r, false);
+});
+document.getElementById("pinInput").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); document.getElementById("pinOk").click();}});
+
+/* ---------- カレンダー操作 ---------- */
+document.getElementById("prevMonth").addEventListener("click", function(){ state.viewMonth--; if(state.viewMonth<0){ state.viewMonth=11; state.viewYear--;} renderCalendar();});
+document.getElementById("nextMonth").addEventListener("click", function(){ state.viewMonth++; if(state.viewMonth>11){ state.viewMonth=0; state.viewYear++;} renderCalendar();});
+document.getElementById("goToday").addEventListener("click", function(){ var n=new Date(); state.viewYear=n.getFullYear(); state.viewMonth=n.getMonth(); state.selectedDate=todayStr(); renderCalendar(); renderDay();});
+
+/* ---------- 教員ログイン ---------- */
+function openAdminLogin(){
+if(state.adminAuthed){ showAdmin(); return;}
+document.getElementById("adminPw").value = "";
+showErr("adminErr", "");
+document.getElementById("adminOverlay").classList.add("open");
+setTimeout(function(){ document.getElementById("adminPw").focus();}, 60);
+}
+function tryAdminLogin(){
+var v = document.getElementById("adminPw").value;
+if(v!== TEACHER_PASSWORD) return showErr("adminErr", "パスワードが違います。");
+state.adminAuthed = true;
+document.getElementById("adminOverlay").classList.remove("open");
+showAdmin();
+toast("教員用管理メニューにログインしました。");
+}
+document.getElementById("adminOk").addEventListener("click", tryAdminLogin);
+document.getElementById("adminPw").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); tryAdminLogin();}});
+document.getElementById("adminCancel").addEventListener("click", function(){ document.getElementById("adminOverlay").classList.remove("open");});
+document.getElementById("adminLinkTop").addEventListener("click", openAdminLogin);
+document.getElementById("adminLinkFoot").addEventListener("click", openAdminLogin);
+document.getElementById("backToMain").addEventListener("click", function(){
+document.getElementById("adminView").hidden = true;
+document.getElementById("mainView").hidden = false;
+renderAll();
+window.scrollTo({ top: 0, behavior: "smooth"});
+});
+function showAdmin(){
+document.getElementById("mainView").hidden = true;
+document.getElementById("adminView").hidden = false;
+renderAdmin();
+window.scrollTo({ top: 0});
+}
+
+/* ---------- 教員画面の描画 ---------- */
+function renderNotifyLog(){
+var box = document.getElementById("notifyLog");
+if(!box) return;
+if(!state.notifyLog.length){ box.innerHTML = "<div>まだ通知はありません。</div>"; return;}
+box.innerHTML = state.notifyLog.slice(0, 30).map(function(l){
+return "<div><b>"+l.at.toLocaleString("ja-JP")+"</b> ／ "+esc(l.action)+" ／ 送信状況："+esc(l.sent)+"<br>"+esc(l.text).replace(/\n/g, " ｜ ")+"</div>";
+}).join("");
+}
+function renderAdmin(){
+/* 統計 */
+var total = state.reservations.length;
+var using = state.reservations.filter(function(r){ return r.status==="inuse";}).length;
+var reserved = state.reservations.filter(function(r){ return r.status==="reserved";}).length;
+var overdue = state.reservations.filter(isOverdue).length;
+document.getElementById("adminStats").innerHTML =
+'<div class="stat"><div class="n">'+total+'</div><div class="l">全予約件数</div></div>'
++ '<div class="stat"><div class="n">'+reserved+'</div><div class="l">予約済（未チェックイン）</div></div>'
++ '<div class="stat"><div class="n">'+using+'</div><div class="l">使用中</div></div>'
++ '<div class="stat"><div class="n" style="color:var(--red)">'+overdue+'</div><div class="l">終了時刻超過（回収待ち）</div></div>';
+/* 設定フォームへ反映（入力中は上書きしない） */
+for(var ai=0; ai<3; ai++){
+(function(idx){
+var acc = (state.settings.accounts && state.settings.accounts[idx]) || { email:"", method:"gas", webhook:""};
+var emEl = document.getElementById("setEmail"+(idx+1));
+var mtEl = document.getElementById("setMethod"+(idx+1));
+var whEl = document.getElementById("setWebhook"+(idx+1));
+if(emEl && document.activeElement!== emEl) emEl.value = acc.email || "";
+if(mtEl && document.activeElement!== mtEl) mtEl.value = acc.method || "gas";
+if(whEl && document.activeElement!== whEl) whEl.value = acc.webhook || "";
+})(ai);
+}
+/* メンテナンス切替 */
+var ml = document.getElementById("maintList");
+ml.innerHTML = MACHINES.map(function(m){
+var on = state.maintenance[m];
+return '<div class="switch-row"><div><div class="mono" style="font-weight:600;font-size:16px">'+m+'</div>'
++ '<div style="font-size:13px;color:var(--muted)">現在の状態：<b>'+(on? "メンテナンス中（新規予約停止）": "通常稼働")+'</b></div></div>'
++ '<label style="display:flex;align-items:center;gap:10px;font-weight:700;font-size:13.5px">メンテナンス中'
++ '<span class="switch"><input type="checkbox" data-maint="'+m+'"'+(on?" checked":"")+' aria-label="'+m+' のメンテナンス切り替え"><span class="track"></span></span></label></div>';
+}).join("");
+ml.querySelectorAll("[data-maint]").forEach(function(sw){
+sw.addEventListener("change", function(){
+var m = sw.getAttribute("data-maint");
+state.maintenance[m] = sw.checked;
+fbSaveSystem();
+toast(m + (sw.checked? " をメンテナンス中にしました。新規予約は停止されます。": " を通常稼働に戻しました。"));
+renderAdmin();
+});
+});
+/* 全予約リスト */
+var all = state.reservations.slice().sort(function(a,b){
+if(a.date!== b.date) return a.date < b.date? -1: 1;
+return toMin(a.start) - toMin(b.start);
+});
+var box = document.getElementById("adminResList");
+box.innerHTML = all.length? all.map(function(r){ return resItemHTML(r, true);}).join(""): '<div class="empty">予約データがありません。</div>';
+bindResActions(box, true);
+renderNotifyLog();
+}
+document.getElementById("saveMailSettings").addEventListener("click", function(){
+var accs = [];
+for(var i=1;i<=3;i++){
+accs.push({
+email: document.getElementById("setEmail"+i).value.trim(),
+method: document.getElementById("setMethod"+i).value,
+webhook: document.getElementById("setWebhook"+i).value.trim()
+});
+}
+state.settings.accounts = accs;
+fbSaveSystem();
+var setCount = accs.filter(function(a){ return a.email || a.webhook;}).length;
+toast(setCount? "通知設定を保存しました（"+setCount+"アカウント設定済み）。" : "通知設定を保存しました（通知先が未入力です）。");
+});
+document.getElementById("testMail").addEventListener("click", function(){
+notifyTeacher("テスト通知", { machine: "CSLab_3DP01", date: todayStr(), start: "13:00", end: "15:00", grade: "2年", initials: "TEST", item: "テスト造形物"});
+toast("テスト通知を記録しました。送信状況は通知ログで確認できます。");
+});
+
+/* ---------- CSVダウンロード（UTF-8 BOM付き） ---------- */
+document.getElementById("csvBtn").addEventListener("click", function(){
+var rows = [["機器名","日付","開始時間","終了時間","学年","イニシャル","造形物","ステータス"]];
+var all = state.reservations.slice().sort(function(a,b){
+if(a.date!== b.date) return a.date < b.date? -1: 1;
+if(a.machine!== b.machine) return a.machine < b.machine? -1: 1;
+return toMin(a.start) - toMin(b.start);
+});
+all.forEach(function(r){
+var st = isOverdue(r)? "終了時刻超過（回収待ち）": STATUS_LABEL[r.status];
+rows.push([r.machine, r.date, r.start, r.end, r.grade, r.initials, r.item, st]);
+});
+var csv = rows.map(function(row){
+return row.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"';}).join(",");
+}).join("\r\n");
+var blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8"});
+var a = document.createElement("a");
+a.href = URL.createObjectURL(blob);
+a.download = "3dprinter_usage_history.csv";
+document.body.appendChild(a); a.click(); document.body.removeChild(a);
+setTimeout(function(){ URL.revokeObjectURL(a.href);}, 2000);
+toast("利用履歴CSVをダウンロードしました（"+all.length+"件）。");
+});
+
+/* ---------- モーダルの背景クリックで閉じる ---------- */
+["resOverlay","pinOverlay","adminOverlay"].forEach(function(id){
+document.getElementById(id).addEventListener("click", function(e){
+if(e.target === this){ this.classList.remove("open"); if(id==="resOverlay"){ editing=null; editingAdmin=false;} if(id==="pinOverlay"){ pinTarget=null;}}
+});
+});
+
+/* ---------- Firestore リアルタイム購読 ---------- */
+var fbFirstSnapshot = true;
+function startFirebaseSync(){
+  if(!useFirebase || !db) return;
+  db.collection("reservations").onSnapshot(function(snap){
+    var list = [];
+    snap.forEach(function(doc){ var d = doc.data(); d.id = doc.id; list.push(d); });
+    state.reservations = list;
+    fbFirstSnapshot = false;
+    renderAll(); if(state.adminAuthed) renderAdmin();
+  }, function(e){ firebaseError = String(e && e.message || e); useFirebase = false; updateConnBadge(); });
+  db.collection("system").doc("config").onSnapshot(function(doc){
+    if(!doc.exists) return;
+    var d = doc.data() || {};
+    if(d.maintenance) state.maintenance = d.maintenance;
+    if(d.settings && d.settings.accounts) state.settings = d.settings;
+    renderAll(); if(state.adminAuthed) renderAdmin();
+  });
+}
+
+/* ---------- 初期表示 ---------- */
+document.getElementById("todayChip").textContent = "今日：" + fmtDateJP(todayStr());
+if(useFirebase){ state.reservations = []; }
+updateConnBadge();
+renderAll();
+startFirebaseSync();
+/* 1分ごとに超過判定とステータスを再描画 */
+setInterval(function(){ renderTabs(); renderStatus(); renderDay(); if(state.adminAuthed) renderAdmin();}, 60000);
+</script>
+</body>
+</html>
