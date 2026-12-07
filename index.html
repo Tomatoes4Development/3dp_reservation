@@ -432,7 +432,7 @@ service cloud.firestore {
 <li>URLをQRコードにして、プリンタ本体と教室に掲示するのがおすすめです</li>
 <li>Google Classroom / Teams / ロイロノート等にリンクを貼る</li>
 <li>生徒には「ホーム画面に追加」してもらうとアプリのように開けます</li>
-<li>予約の変更・キャンセルには予約時の4桁PINが必要です（生徒へ周知）</li>
+<li>チェックインと予約の変更・キャンセルには予約時の4桁PINが必要です（生徒へ周知）</li>
 </ul></div>
 </div>
 <details class="guide"><summary>データの保存先について（Firestoreの構成）</summary>
@@ -466,7 +466,7 @@ service cloud.firestore {
 <div class="field"><label for="fInitials">氏名のイニシャル</label><input id="fInitials" type="text" placeholder="例：T.Y" maxlength="12" required></div>
 </div>
 <div class="field"><label for="fItem">造形するもの（用途）</label><input id="fItem" type="text" placeholder="例：文化祭展示用のロボットアーム" maxlength="60" required></div>
-<div class="field" id="pinField"><label for="fPin">変更・キャンセル用 暗証番号（4桁の数字）</label><input id="fPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="例：1234" autocomplete="off"></div>
+<div class="field" id="pinField"><label for="fPin">チェックイン・変更・キャンセル用 暗証番号（4桁の数字）</label><input id="fPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="例：1234" autocomplete="off"></div>
 <div class="form-actions">
 <button class="btn" type="button" id="resCancel">キャンセル</button>
 <button class="btn ghost-danger" type="button" id="resDelete" hidden>この予約を削除</button>
@@ -480,7 +480,7 @@ service cloud.firestore {
 <div class="overlay" id="pinOverlay" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
 <div class="sheet" style="max-width:420px">
 <h3 id="pinTitle">暗証番号の確認</h3>
-<div class="hint">この予約を変更・キャンセルするには、予約時に設定した4桁の暗証番号（PINコード）を入力してください。</div>
+<div class="hint" id="pinHint">この予約を変更・キャンセルするには、予約時に設定した4桁の暗証番号（PINコード）を入力してください。</div>
 <div class="err" id="pinErr"></div>
 <div class="field"><label for="pinInput">暗証番号（4桁）</label><input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••"></div>
 <div class="form-actions">
@@ -801,13 +801,16 @@ html += '<button class="btn small ghost-danger" type="button" data-act="admin-de
 html += '</div></article>';
 return html;
 }
+function doCheckin(r){
+r.status="inuse"; fbSetReservation(r); toast("チェックインしました。"+r.machine+" は使用中になりました。"); renderAll(); if(state.adminAuthed) renderAdmin();
+}
 function bindResActions(container, admin){
 container.querySelectorAll("[data-act]").forEach(function(b){
 b.addEventListener("click", function(){
 var id = b.getAttribute("data-id"), act = b.getAttribute("data-act");
 var r = state.reservations.find(function(x){ return String(x.id)===String(id);});
 if(!r) return;
-if(act==="checkin"){ r.status="inuse"; fbSetReservation(r); toast("チェックインしました。"+r.machine+" は使用中になりました。"); renderAll(); if(state.adminAuthed) renderAdmin();}
+if(act==="checkin"){ if(admin){ doCheckin(r);} else { askPin(r, "checkin");} }
 if(act==="checkout"){ r.status="done"; fbSetReservation(r); toast("チェックアウトしました。造形物回収済みとして完了になりました。"); renderAll(); if(state.adminAuthed) renderAdmin();}
 if(act==="edit"){ askPin(r);}
 if(act==="admin-edit"){ openResForm(r, true);}
@@ -930,7 +933,7 @@ fbSetReservation(nr);
 state.selectedDate = date;
 var p2 = date.split("-"); state.viewYear=+p2[0]; state.viewMonth=+p2[1]-1;
 notifyTeacher("新規予約", nr);
-toast("予約が完了しました。暗証番号は変更・キャンセル時に必要です。");
+toast("予約が完了しました。暗証番号はチェックイン・変更・キャンセル時に必要です。");
 }
 closeResForm(); renderAll(); if(state.adminAuthed) renderAdmin();
 });
@@ -960,20 +963,29 @@ openResForm(null, false);
 
 /* ---------- PIN確認 ---------- */
 var pinTarget = null;
-function askPin(r){
+var pinAction = "edit"; /* "edit"=変更・キャンセル / "checkin"=チェックイン */
+function askPin(r, action){
 pinTarget = r;
+pinAction = action || "edit";
+var isCheckin = pinAction==="checkin";
+document.getElementById("pinTitle").textContent = isCheckin? "チェックインの確認": "暗証番号の確認";
+document.getElementById("pinHint").textContent = isCheckin
+? "チェックインするには、予約時に設定した4桁の暗証番号（PINコード）を入力してください。誤って触れた場合や本人以外による操作を防ぐための確認です。"
+: "この予約を変更・キャンセルするには、予約時に設定した4桁の暗証番号（PINコード）を入力してください。";
+document.getElementById("pinOk").textContent = isCheckin? "チェックインする": "確認する";
 document.getElementById("pinInput").value = "";
 showErr("pinErr", "");
 document.getElementById("pinOverlay").classList.add("open");
 setTimeout(function(){ document.getElementById("pinInput").focus();}, 60);
 }
-function closePin(){ document.getElementById("pinOverlay").classList.remove("open"); pinTarget=null;}
+function closePin(){ document.getElementById("pinOverlay").classList.remove("open"); pinTarget=null; pinAction="edit";}
 document.getElementById("pinCancel").addEventListener("click", closePin);
 document.getElementById("pinOk").addEventListener("click", function(){
 var v = document.getElementById("pinInput").value.trim();
 if(!pinTarget) return closePin();
 if(v!== pinTarget.pin) return showErr("pinErr", "暗証番号が違います。予約時に入力した4桁の数字を入力してください。");
-var r = pinTarget; closePin(); openResForm(r, false);
+var r = pinTarget; var action = pinAction; closePin();
+if(action==="checkin"){ doCheckin(r); } else { openResForm(r, false); }
 });
 document.getElementById("pinInput").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); document.getElementById("pinOk").click();}});
 
@@ -1122,7 +1134,7 @@ toast("利用履歴CSVをダウンロードしました（"+all.length+"件）�
 /* ---------- モーダルの背景クリックで閉じる ---------- */
 ["resOverlay","pinOverlay","adminOverlay"].forEach(function(id){
 document.getElementById(id).addEventListener("click", function(e){
-if(e.target === this){ this.classList.remove("open"); if(id==="resOverlay"){ editing=null; editingAdmin=false;} if(id==="pinOverlay"){ pinTarget=null;}}
+if(e.target === this){ this.classList.remove("open"); if(id==="resOverlay"){ editing=null; editingAdmin=false;} if(id==="pinOverlay"){ pinTarget=null; pinAction="edit";}}
 });
 });
 
