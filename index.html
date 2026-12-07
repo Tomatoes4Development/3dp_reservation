@@ -317,7 +317,7 @@ footer .btn{align-self:stretch}
 <header class="top">
 <div>
 <h1>教員用管理メニュー</h1>
-<div class="sub">メール通知の設定、メンテナンス切り替え、全予約の管理、利用履歴のダウンロードができます。</div>
+<div class="sub">メンテナンス切り替え、全予約の管理、利用履歴のダウンロード、メール通知の設定ができます。</div>
 </div>
 <button class="btn" id="backToMain" type="button">← 生徒用画面に戻る</button>
 </header>
@@ -326,55 +326,28 @@ footer .btn{align-self:stretch}
 <div class="stats" id="adminStats"></div>
 
 <div class="admin-section">
-<h3>0. 公開設定（GitHub Pages ＋ Firebase Firestore）</h3>
-<p class="desc">このページは GitHub Pages で公開し、予約データは Firebase Firestore に保存する本番仕様です。下の手順どおりに1回だけ設定すれば、生徒全員の端末で同じ予約状況がリアルタイムに共有されます。設定が終わるまでは「デモモード（この端末の中だけ）」で動作します。</p>
-<div id="fbStatusBox" style="border:1px solid var(--line);border-radius:12px;padding:13px 16px;background:var(--surface2);font-size:13.5px;margin-bottom:6px">Firebase接続状態を確認中…</div>
-<div class="step-grid">
-<div class="step-card"><h4><b class="num">1</b>Firebase プロジェクトを作る</h4><ol>
-<li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> に学校用Googleアカウントでログインし「プロジェクトを追加」→ 名前は例：<code>cslab-3dprinter</code>（Google AnalyticsはOFFでOK）</li>
-<li>左メニュー「構築 → Firestore Database」→「データベースを作成」→ ロケーションは <b>asia-northeast1（東京）</b> →「テストモードで開始」を選択</li>
-<li>「プロジェクトの設定 → 全般 → マイアプリ」で Webアプリ（&lt;/&gt;）を追加し、表示される <code>firebaseConfig</code> をコピーする</li>
-<li>このファイル（index.html）の末尾スクリプト冒頭にある <code>FIREBASE_CONFIG</code> の各項目に、コピーした値を貼り付けて保存する</li>
-</ol></div>
-<div class="step-card"><h4><b class="num">2</b>Firestore のルールを確認する</h4><p>テストモードは30日間だけ有効です。期間内に Firestore →「ルール」へ下記を貼って公開してください（校内利用向けの簡易ルールです。生徒がURLを知れば読み書きできる前提の運用になります）。</p>
-<div class="codebox">rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /reservations/{id} {
-      allow read, write: if true;
-    }
-    match /system/{doc} {
-      allow read, write: if true;
-    }
-  }
-}</div>
-<p style="font-size:12.5px;color:var(--muted)">※より厳しくしたい場合は、学校のGoogleアカウントでのログイン必須化（Firebase Authentication）への移行を検討してください。この簡易ルールは「URLを知っている人だけが使う校内掲示板」と同じ考え方です。</p></div>
-<div class="step-card"><h4><b class="num">3</b>GitHub Pages で公開する</h4><ol>
-<li><a href="https://github.com/" target="_blank" rel="noopener">GitHub</a> で新規リポジトリを作成（例：<code>cslab-3dprinter</code>、Public）</li>
-<li>設定済みの <code>index.html</code> をリポジトリ直下にアップロード（Add file → Upload files）して Commit</li>
-<li>リポジトリの Settings → Pages → Build and deployment で Source：<b>Deploy from a branch</b>、Branch：<b>main / (root)</b> を選んで Save</li>
-<li>1〜2分待つと公開URLが表示されます</li>
-</ol></div>
-<div class="step-card"><h4><b class="num">4</b>生徒への案内</h4><p>公開URLを生徒に共有すれば完了です。ログインやアプリのインストールは不要で、スマホのブラウザでそのまま使えます。</p>
-<div class="url-box">https://＜GitHubユーザー名＞.github.io/cslab-3dprinter/</div>
-<ul>
-<li>URLをQRコードにして、プリンタ本体と教室に掲示するのがおすすめです</li>
-<li>Google Classroom / Teams / ロイロノート等にリンクを貼る</li>
-<li>生徒には「ホーム画面に追加」してもらうとアプリのように開けます</li>
-<li>予約の変更・キャンセルには予約時の4桁PINが必要です（生徒へ周知）</li>
-</ul></div>
-</div>
-<details class="guide"><summary>データの保存先について（Firestoreの構成）</summary>
-<ol>
-<li>コレクション <code>reservations</code>：予約1件＝1ドキュメント（機器名・日付・開始/終了・学年・イニシャル・造形物・PIN・ステータス）</li>
-<li>ドキュメント <code>system/config</code>：メンテナンス状態と通知設定（最大3アカウント）を保存し、全端末に即時反映されます</li>
-<li>画面は Firestore のリアルタイム購読（onSnapshot）で自動更新されるため、誰かが予約・チェックインすると全員の画面にすぐ反映されます</li>
-<li>無料枠（Sparkプラン）で十分運用できます。料金プランの変更は不要です</li>
-</ol></details>
+<h3>1. 機器のステータス切り替え（メンテナンスモード）</h3>
+<p class="desc">メンテナンス中にすると、その機器は新規予約ができなくなり、生徒用画面に警告が表示されます。</p>
+<div id="maintList"></div>
 </div>
 
 <div class="admin-section">
-<h3>1. メール通知設定（最大3アカウント）</h3>
+<h3>2. 全予約の管理（PIN不要・強制編集／削除）</h3>
+<p class="desc">すべての機器・日付の予約一覧です。教員は暗証番号なしで時間変更や強制キャンセルができます。</p>
+<div class="res-list" id="adminResList"></div>
+</div>
+
+<div class="admin-section">
+<h3>3. 利用履歴のCSVダウンロード</h3>
+<p class="desc">全予約・利用データ（機器名・日付・開始時間・終了時間・学年・イニシャル・造形物・ステータス）を、Excelで文字化けしないUTF-8 BOM付きCSVでダウンロードします。</p>
+<button class="btn primary" id="csvBtn" type="button">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+利用履歴CSVをダウンロード
+</button>
+</div>
+
+<div class="admin-section">
+<h3>4. メール通知設定（最大3アカウント）</h3>
 <p class="desc">生徒が新規予約・変更・キャンセルを行ったとき、登録した最大3アカウントへ予約内容（機器名・日時・学年・イニシャル・造形物）を通知します。通知方法は GAS（Google Apps Script）経由のメール送信、または Discord Webhook のどちらかをアカウントごとに選べます。使わない枠はメールアドレスとURLを空欄のままにしてください。</p>
 
 <div class="notify-account">
@@ -424,24 +397,51 @@ service cloud.firestore {
 </div>
 
 <div class="admin-section">
-<h3>2. 機器のステータス切り替え（メンテナンスモード）</h3>
-<p class="desc">メンテナンス中にすると、その機器は新規予約ができなくなり、生徒用画面に警告が表示されます。</p>
-<div id="maintList"></div>
+<h3>5. 公開設定（GitHub Pages ＋ Firebase Firestore）</h3>
+<p class="desc">このページは GitHub Pages で公開し、予約データは Firebase Firestore に保存する本番仕様です。下の手順どおりに1回だけ設定すれば、生徒全員の端末で同じ予約状況がリアルタイムに共有されます。設定が終わるまでは「デモモード（この端末の中だけ）」で動作します。</p>
+<div id="fbStatusBox" style="border:1px solid var(--line);border-radius:12px;padding:13px 16px;background:var(--surface2);font-size:13.5px;margin-bottom:6px">Firebase接続状態を確認中…</div>
+<div class="step-grid">
+<div class="step-card"><h4><b class="num">1</b>Firebase プロジェクトを作る</h4><ol>
+<li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> に学校用Googleアカウントでログインし「プロジェクトを追加」→ 名前は例：<code>cslab-3dprinter</code>（Google AnalyticsはOFFでOK）</li>
+<li>左メニュー「構築 → Firestore Database」→「データベースを作成」→ ロケーションは <b>asia-northeast1（東京）</b> →「テストモードで開始」を選択</li>
+<li>「プロジェクトの設定 → 全般 → マイアプリ」で Webアプリ（&lt;/&gt;）を追加し、表示される <code>firebaseConfig</code> をコピーする</li>
+<li>このファイル（index.html）の末尾スクリプト冒頭にある <code>FIREBASE_CONFIG</code> の各項目に、コピーした値を貼り付けて保存する</li>
+</ol></div>
+<div class="step-card"><h4><b class="num">2</b>Firestore のルールを確認する</h4><p>テストモードは30日間だけ有効です。期間内に Firestore →「ルール」へ下記を貼って公開してください（校内利用向けの簡易ルールです。生徒がURLを知れば読み書きできる前提の運用になります）。</p>
+<div class="codebox">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /reservations/{id} {
+      allow read, write: if true;
+    }
+    match /system/{doc} {
+      allow read, write: if true;
+    }
+  }
+}</div>
+<p style="font-size:12.5px;color:var(--muted)">※より厳しくしたい場合は、学校のGoogleアカウントでのログイン必須化（Firebase Authentication）への移行を検討してください。この簡易ルールは「URLを知っている人だけが使う校内掲示板」と同じ考え方です。</p></div>
+<div class="step-card"><h4><b class="num">3</b>GitHub Pages で公開する</h4><ol>
+<li><a href="https://github.com/" target="_blank" rel="noopener">GitHub</a> で新規リポジトリを作成（例：<code>cslab-3dprinter</code>、Public）</li>
+<li>設定済みの <code>index.html</code> をリポジトリ直下にアップロード（Add file → Upload files）して Commit</li>
+<li>リポジトリの Settings → Pages → Build and deployment で Source：<b>Deploy from a branch</b>、Branch：<b>main / (root)</b> を選んで Save</li>
+<li>1〜2分待つと公開URLが表示されます</li>
+</ol></div>
+<div class="step-card"><h4><b class="num">4</b>生徒への案内</h4><p>公開URLを生徒に共有すれば完了です。ログインやアプリのインストールは不要で、スマホのブラウザでそのまま使えます。</p>
+<div class="url-box">https://＜GitHubユーザー名＞.github.io/cslab-3dprinter/</div>
+<ul>
+<li>URLをQRコードにして、プリンタ本体と教室に掲示するのがおすすめです</li>
+<li>Google Classroom / Teams / ロイロノート等にリンクを貼る</li>
+<li>生徒には「ホーム画面に追加」してもらうとアプリのように開けます</li>
+<li>予約の変更・キャンセルには予約時の4桁PINが必要です（生徒へ周知）</li>
+</ul></div>
 </div>
-
-<div class="admin-section">
-<h3>3. 全予約の管理（PIN不要・強制編集／削除）</h3>
-<p class="desc">すべての機器・日付の予約一覧です。教員は暗証番号なしで時間変更や強制キャンセルができます。</p>
-<div class="res-list" id="adminResList"></div>
-</div>
-
-<div class="admin-section">
-<h3>4. 利用履歴のCSVダウンロード</h3>
-<p class="desc">全予約・利用データ（機器名・日付・開始時間・終了時間・学年・イニシャル・造形物・ステータス）を、Excelで文字化けしないUTF-8 BOM付きCSVでダウンロードします。</p>
-<button class="btn primary" id="csvBtn" type="button">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
-利用履歴CSVをダウンロード
-</button>
+<details class="guide"><summary>データの保存先について（Firestoreの構成）</summary>
+<ol>
+<li>コレクション <code>reservations</code>：予約1件＝1ドキュメント（機器名・日付・開始/終了・学年・イニシャル・造形物・PIN・ステータス）</li>
+<li>ドキュメント <code>system/config</code>：メンテナンス状態と通知設定（最大3アカウント）を保存し、全端末に即時反映されます</li>
+<li>画面は Firestore のリアルタイム購読（onSnapshot）で自動更新されるため、誰かが予約・チェックインすると全員の画面にすぐ反映されます</li>
+<li>無料枠（Sparkプラン）で十分運用できます。料金プランの変更は不要です</li>
+</ol></details>
 </div>
 </section>
 </div>
@@ -561,7 +561,7 @@ function updateConnBadge(){
     if(box) box.innerHTML = "<b style='color:var(--red)'>Firebase接続エラー：</b>"+esc(firebaseError)+"<br>現在はデモモードで動作しています。FIREBASE_CONFIG の値を確認してください。";
   } else {
     b.className = "conn-badge demo"; b.textContent = "● デモモード（この端末のみ・未共有）";
-    if(box) box.innerHTML = "<b>現在はデモモードです。</b> FIREBASE_CONFIG が未設定のため、データはこの端末の中だけに保持され、生徒同士で共有されません。上の手順1〜3を設定すると本番モードになります。";
+    if(box) box.innerHTML = "<b>現在はデモモードです。</b> FIREBASE_CONFIG が未設定のため、データはこの端末の中だけに保持され、生徒同士で共有されません。「5. 公開設定」の手順を設定すると本番モードになります。";
   }
 }
 var MACHINES = ["CSLab_3DP01", "CSLab_3DP02", "CSLab_3DP03"];
