@@ -411,9 +411,11 @@ service cloud.firestore {
 <details class="guide">
 <summary>通知の仕組みと設定方法（GAS / Discord）</summary>
 <ol>
-<li><b>GAS方式（メール通知）</b>：Google Apps Script で「ウェブアプリ」としてデプロイし、発行されたURL（<code>https://script.google.com/macros/s/…/exec</code>）を貼り付けて、通知方法で「GAS」を選んでください。GAS側の <code>doPost(e)</code> で予約内容のJSON（変数：<code>machine / date / time / grade / initials / item / action / to / text</code>）を受け取り、<code>MailApp.sendEmail(to, 件名, text)</code> などで登録メールアドレスへ送信する想定です。<code>to</code> にはそのアカウントのメールアドレスが入ります。</li>
+<li><b>GAS方式（メール通知）</b>：Google Apps Script で「ウェブアプリ」としてデプロイし、発行されたURL（<code>https://script.google.com/macros/s/…/exec</code>）を貼り付けて、通知方法で「GAS」を選んでください。GAS側の <code>doPost(e)</code> で <code>e.postData.contents</code> を <code>JSON.parse</code> すると予約内容（変数：<code>machine / date / time / grade / initials / item / action / to / email / subject / body / message / text</code>）が受け取れます。<code>to</code> にはそのアカウントのメールアドレス、<code>subject</code> には件名、<code>body</code> / <code>text</code> には本文が入るので、<code>MailApp.sendEmail(data.to, data.subject, data.body)</code> でそのまま送信できます。</li>
+<li><b>送信方式について（修正済み）</b>：GASのウェブアプリはブラウザの事前通信（CORSプリフライト）に応答できないため、このサイトはGAS宛だけ <code>text/plain</code> 形式で送信し、プリフライトが発生しないようにしています。以前の形式（<code>application/json</code>）では送信がブラウザ側で止まり、GASの実行ログに何も残らずメールも届きませんでした。なお、この方式ではサイト側でGASの応答を読めないため、通知ログは「送信完了」と表示されます。実際に届いたかは、テスト通知後に GAS の「実行数」ログに記録が増えているかで確認してください。</li>
 <li><b>Discord方式</b>：Discordのチャンネル設定 → 連携サービス → ウェブフックでURLを発行し、貼り付けて通知方法で「Discord」を選んでください。予約内容がそのチャンネルへメッセージとして投稿されます（この場合はメールアドレス欄はメモ用で、送信先はWebhookのチャンネルです）。</li>
-<li>Webhook URLが未設定のアカウントには送信されず、通知はこの画面下の「通知ログ」に記録されるだけになります。</li>
+<li>Webhook URLが未設定のアカウントには送信されず、通知はこの画面下の「通知ログ」に記録されるだけになります。通知ログにはアカウントごとの送信結果と、失敗した場合はその理由が表示されます。</li>
+<li><b>メールが届かないときの確認順</b>：①通知ログのアカウント別結果を見る → ②GASの「実行数」に記録があるか（無ければURLが <code>/exec</code> で終わっているか、デプロイのアクセス設定が「全員」になっているかを確認） → ③GASのコードを直した場合は「デプロイを管理」から新しいバージョンで再デプロイしたか → ④迷惑メールフォルダと、GASを実行したGoogleアカウントの送信上限を確認してください。</li>
 <li>通知設定は Firestore の <code>system/config</code> に保存され、教員のどの端末から変更しても全端末に反映されます。</li>
 </ol>
 </details>
@@ -643,31 +645,66 @@ return s < toMin(r.end) && toMin(r.start) < e;
 }
 
 /* ---------- 通知（GAS / Discord・最大3アカウント） ---------- */
+/* 【重要】GASウェブアプリは CORS プリフライト（OPTIONS）に応答できません。
+   Content-Type: application/json で送るとブラウザがプリフライトで遮断し、
+   GAS の doPost が一切実行されず（実行ログにも残らず）メールが届きません。
+   そのため GAS 宛は text/plain + mode:"no-cors" の「単純リクエスト」で送ります。
+   no-cors では応答本文を読めないため、到達確認は GAS 側の実行ログで行います。 */
 function notifyTeacher(action, r){
 var timeStr = fmtDateJP(r.date)+" "+r.start+"〜"+r.end;
+var subject = "【3Dプリンタ予約】"+action;
 var text = ""+action+"\n機器："+r.machine+"\n日時："+timeStr+"\n学年・イニシャル："+r.grade+" "+r.initials+"\n造形物："+r.item;
-var accounts = (state.settings.accounts || []).filter(function(a){ return a && (a.webhook || a.email);});
-var entry = { at: new Date(), action: action, text: text, sent: accounts.length? "送信先 "+accounts.length+"件へ送信を試行" : "ログのみ（通知先未設定）"};
+var allAccounts = state.settings.accounts || [];
+var configured = allAccounts.filter(function(a){ return a && (a.webhook || a.email);});
+var sendable = configured.filter(function(a){ return a.webhook && String(a.webhook).trim();});
+var entry = { at: new Date(), action: action, text: text, sent: sendable.length? "送信中…" : "ログのみ（通知先未設定）"};
 state.notifyLog.unshift(entry);
-if(!accounts.length){ renderNotifyLog(); return;}
-var pending = accounts.length;
-function done(okCount){
-pending--;
-if(pending<=0){ entry.sent = okCount>0? "送信済み（"+okCount+"/"+accounts.length+"件）" : "送信失敗（ログ記録のみ）"; renderNotifyLog();}
-}
-var okSoFar = 0;
-accounts.forEach(function(acc){
-if(!acc.webhook){ pending--; if(pending<=0){ entry.sent = okSoFar>0? "送信済み（"+okSoFar+"/"+accounts.length+"件）" : "ログのみ（Webhook未設定）"; renderNotifyLog();} return;}
-var isDiscord = acc.method==="discord";
-var payload = { action: action, machine: r.machine, date: r.date, time: r.start+"-"+r.end, grade: r.grade, initials: r.initials, item: r.item, to: acc.email, text: text};
-var body = isDiscord? JSON.stringify({ content: "【3Dプリンタ予約通知】\n"+text }) : JSON.stringify(payload);
-try{
-fetch(acc.webhook, { method:"POST", headers:{ "Content-Type":"application/json"}, body: body})
-.then(function(res){ if(res && (res.ok || res.status===0 || res.type==="opaque")) okSoFar++; done(okSoFar);})
-.catch(function(){ done(okSoFar);});
-}catch(e){ done(okSoFar);}
-});
 renderNotifyLog();
+if(!sendable.length){
+if(configured.length) entry.sent = "送信失敗（Webhook URLが未設定のため送信できませんでした）";
+renderNotifyLog();
+return;
+}
+var results = [];
+var remaining = sendable.length;
+function finishOne(result){
+results.push(result);
+remaining--;
+if(remaining>0){ entry.sent = "送信中…（"+results.length+"/"+sendable.length+"件完了）"; renderNotifyLog(); return;}
+var okList = results.filter(function(x){ return x.ok;});
+var details = results.map(function(x){ return x.label;}).join(" ／ ");
+if(okList.length===results.length) entry.sent = "送信済み（"+okList.length+"/"+results.length+"件） ― "+details;
+else if(okList.length>0) entry.sent = "一部送信失敗（"+okList.length+"/"+results.length+"件成功） ― "+details;
+else entry.sent = "送信失敗 ― "+details;
+renderNotifyLog();
+}
+sendable.forEach(function(acc){
+var url = String(acc.webhook).trim();
+var label = "通知先"+(allAccounts.indexOf(acc)+1);
+var isDiscord = acc.method==="discord";
+if(!isDiscord && url.indexOf("script.google.com")!==-1 && !/\/exec([?#]|$)/.test(url)){
+finishOne({ ok:false, label: label+"（GAS）：URLが /exec で終わっていません。GASの「デプロイ → デプロイを管理」でウェブアプリのURL（…/exec）をコピーし直してください"});
+return;
+}
+var payload = { action: action, machine: r.machine, date: r.date, time: r.start+"-"+r.end, grade: r.grade, initials: r.initials, item: r.item, to: acc.email, email: acc.email, subject: subject, body: text, message: text, text: text};
+var body = isDiscord? JSON.stringify({ content: "【3Dプリンタ予約通知】\n"+text }) : JSON.stringify(payload);
+var fetchOpts = isDiscord
+? { method:"POST", headers:{ "Content-Type":"application/json"}, body: body }
+: { method:"POST", mode:"no-cors", headers:{ "Content-Type":"text/plain;charset=utf-8"}, body: body };
+try{
+fetch(url, fetchOpts).then(function(res){
+if(isDiscord){
+finishOne({ ok: !!(res && res.ok), label: label+"（Discord）："+(res? "HTTP "+res.status+(res.ok? " 成功": " 失敗") : "応答なし")});
+} else {
+finishOne({ ok: true, label: label+"（GAS）：送信完了（応答は仕様上確認できないため、届いたかどうかはGASの「実行数」ログで確認してください）"});
+}
+}).catch(function(err){
+finishOne({ ok:false, label: label+"：ネットワーク送信エラー（"+String(err && err.message || err)+"）URLとネットワークを確認してください"});
+});
+}catch(e){
+finishOne({ ok:false, label: label+"：送信エラー（"+String(e && e.message || e)+"）"});
+}
+});
 }
 
 /* ---------- トースト ---------- */
@@ -1055,7 +1092,7 @@ toast(setCount? "通知設定を保存しました（"+setCount+"アカウント
 });
 document.getElementById("testMail").addEventListener("click", function(){
 notifyTeacher("テスト通知", { machine: "CSLab_3DP01", date: todayStr(), start: "13:00", end: "15:00", grade: "2年", initials: "TEST", item: "テスト造形物"});
-toast("テスト通知を記録しました。送信状況は通知ログで確認できます。");
+toast("テスト通知を送信しました。下の通知ログでアカウントごとの結果を確認してください（GASは実行ログでも確認できます）。");
 });
 
 /* ---------- CSVダウンロード（UTF-8 BOM付き） ---------- */
